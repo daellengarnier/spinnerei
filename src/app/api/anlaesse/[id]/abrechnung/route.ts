@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { requireUser, isResponse } from "@/lib/auth";
 import { getDb } from "@/lib/db/client";
 import { abrechnungen, anlaesse } from "@/lib/db/schema";
-import { gagenAusActs, ladeDaten, sonstigeAusgaben } from "@/lib/abrechnungServer";
+import { gagenAusActs, ladeDaten, sonstigeAusgaben, vvkAusPetzi } from "@/lib/abrechnungServer";
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireUser();
@@ -12,8 +12,10 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const anlass = await getDb().select().from(anlaesse).where(eq(anlaesse.id, anlassId)).limit(1);
   if (!anlass[0]) return Response.json({ error: "Anlass nicht gefunden" }, { status: 404 });
 
+  const petziVvk = await vvkAusPetzi(anlassId);
   return Response.json({
-    daten: await ladeDaten(anlassId),
+    daten: await ladeDaten(anlassId, petziVvk),
+    petziVvk,
     gagenActs: await gagenAusActs(anlassId),
     sonstige: await sonstigeAusgaben(anlassId),
   });

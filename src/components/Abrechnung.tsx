@@ -48,13 +48,17 @@ export function Abrechnung({ anlassId }: { anlassId: number }) {
   const [daten, setDaten] = useState<AbrechnungDaten | null>(null);
   const [gagenActs, setGagenActs] = useState<GagenAct[]>([]);
   const [sonstige, setSonstige] = useState<SonstigePos[]>([]);
+  const [petziVvk, setPetziVvk] = useState<EintrittsStufe[] | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
     api
-      .get<{ daten: AbrechnungDaten; gagenActs: GagenAct[]; sonstige: SonstigePos[] }>(`/anlaesse/${anlassId}/abrechnung`)
+      .get<{ daten: AbrechnungDaten; gagenActs: GagenAct[]; sonstige: SonstigePos[]; petziVvk?: EintrittsStufe[] | null }>(
+        `/anlaesse/${anlassId}/abrechnung`,
+      )
       .then((d) => {
         setDaten(d.daten);
+        setPetziVvk(d.petziVvk ?? null);
         setGagenActs(d.gagenActs);
         setSonstige(d.sonstige);
       })
@@ -165,6 +169,7 @@ export function Abrechnung({ anlassId }: { anlassId: number }) {
         totalAnzahl={b.vvkAnzahl}
         rechnung={e.vvkTotal}
         onSave={(s) => speichern({ eintritteVvk: s })}
+        petzi={petziVvk}
       />
       <StufenBlock
         titel="Eintritte Abendkasse"
@@ -443,6 +448,7 @@ function StufenBlock({
   rechnung,
   totalAnzahl,
   onSave,
+  petzi,
 }: {
   titel: string;
   stufen: EintrittsStufe[];
@@ -450,10 +456,28 @@ function StufenBlock({
   rechnung?: Rechnung;
   totalAnzahl: number;
   onSave: (s: EintrittsStufe[]) => void;
+  // Verkäufe laut Petzi (nur Vorverkauf). Leer gezählt → automatisch übernommen.
+  petzi?: EintrittsStufe[] | null;
 }) {
   const update = (i: number, patch: Partial<EintrittsStufe>) => onSave(stufen.map((s, idx) => (idx === i ? { ...s, ...patch } : s)));
+  const petziAnzahl = petzi ? petzi.reduce((s, e) => s + e.anzahl, 0) : 0;
+  const petziStimmt = petzi ? stufenSchluessel(petzi) === stufenSchluessel(stufen) : true;
   return (
     <Block titel={titel}>
+      {petzi && (
+        <div className="flex items-center justify-between gap-2 text-xs text-dim">
+          <span>
+            Petzi: {petziAnzahl} Tickets
+            {petzi.length > 0 && ` (${petzi.map((e) => `${e.anzahl} × ${centsZuText(e.preisCents)}`).join(", ")})`}
+            {petziStimmt ? " · stimmt" : ""}
+          </span>
+          {!petziStimmt && petzi.length > 0 && (
+            <button className="btn-ghost px-2 py-1 text-xs" onClick={() => onSave(petzi)}>
+              Von Petzi übernehmen
+            </button>
+          )}
+        </div>
+      )}
       <div className="grid grid-cols-[1fr_1fr_1fr_auto] items-center gap-x-2 gap-y-1 text-sm">
         <span className="lbl">Preis</span>
         <span className="lbl">Anzahl</span>
@@ -471,6 +495,13 @@ function StufenBlock({
       <Zeile label={`Total (${totalAnzahl} Eintritte)`} wert={totalCents} fett rechnung={rechnung} />
     </Block>
   );
+}
+
+// Vergleichbarer Schlüssel: nur Stufen mit Anzahl, Preise zusammengezählt.
+function stufenSchluessel(stufen: EintrittsStufe[]): string {
+  const m = new Map<number, number>();
+  for (const s of stufen) if (s.anzahl) m.set(s.preisCents, (m.get(s.preisCents) ?? 0) + s.anzahl);
+  return [...m.entries()].sort((a, b) => a[0] - b[0]).map(([p, n]) => `${p}:${n}`).join("|");
 }
 
 function StufenZeile({ stufe, onUpdate, onRemove }: { stufe: EintrittsStufe; onUpdate: (p: Partial<EintrittsStufe>) => void; onRemove: () => void }) {
